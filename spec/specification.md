@@ -1,19 +1,16 @@
 # Gadgetizer core specification
 
-A manager assigns apps to devices, and the bootstrapper on each device installs and starts them. This document is what every bootstrapper, every app and every manager keeps to, without exception.
-
 ## 1. Terms
 
 | Term | Meaning |
 |---|---|
-| **manager** | The server that approves devices and assigns an app to each |
-| **administrator** | The person who logs in to the manager and approves devices and tools |
 | **device** | The unit to which an app is assigned. It has one bootstrapper, and runs one app at a time |
-| **bootstrapper** | The part of a device that talks to the manager and installs and starts the app. It stays when the app changes or dies |
-| **app** | A program made for one profile, uploaded to the manager |
 | **profile** | The name of a kind of device, and of everything the bootstrapper and the app agree on |
-| **feature** | The name of something that only some devices of a profile can do |
-| **boot** | The bootstrapper starting from the beginning: at power-on, on a restart, and when the app ends |
+| **feature** | A addandum to the profile defined within the profile |
+| **bootstrapper** | The part of a device that talks to the manager and installs and starts the app for a profile. |
+| **app** | A program made the bootstrapper installs from the manager |
+| **manager** | The server that manages devices and assigns an app to each |
+| **administrator** | The person who logs in to the manager and approves devices and tools |
 
 ## 2. Rules
 
@@ -233,3 +230,5 @@ An app is uploaded to the manager as a zip file that holds `manifest.json` and e
 - The device receives only the app file. The manager does not look inside it.
 - The SHA-256 of the app file identifies the app, whatever its `version`. The same app file can be uploaded for only one profile.
 - The manager rejects a package that lacks a required field or does not have exactly one app file. It keeps and displays unknown fields.
+
+
