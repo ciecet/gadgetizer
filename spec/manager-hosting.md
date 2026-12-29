@@ -1,6 +1,6 @@
 # Attaching the manager to a host
 
-The manager is an independent program. It meets the host in front of it only through what is written here, and neither contains the other's code. "Host" covers both the proxy that forwards requests and the server that checks logins, which may not be a single program.
+The manager and the host in front of it are separate programs, and neither contains the other's code.
 
 ```mermaid
 flowchart LR
@@ -32,34 +32,34 @@ flowchart LR
 
 ## 2. Addresses
 
-- The manager does not guess its own address and uses only the "address seen from outside". The address it tells devices comes from this.
+- The manager uses only the "address seen from outside", also for the address it tells devices.
 - The admin page uses only relative addresses.
-- The host forwards the path unchanged, including the leading part (`/g8r` in the example above). The manager knows that part from the "address seen from outside".
+- The host forwards the path unchanged, including the leading part (`/g8r` in the example above).
 
 ## 3. Login
 
 | Path | Checked by |
 |---|---|
-| The admin page, under `/admin` | The host. It adds the name in a header and forwards the request only for people who are allowed in |
-| Everything else (devices, tools) | The manager, by each one's `token`. The host lets these through without requiring a login |
+| `/admin` | The host. It lets in only the people who are allowed, and adds the name in a header |
+| Everything else (devices, tools) | The manager, by `token`. The host lets these through |
 
 **With `proxy`**
 
-- The host provides the login page and handles the login. The manager provides the admin page.
-- The host must remove any name header and secret header that come from outside, and add its own.
+- The host provides the login page.
+- The host removes any name header and secret header that come from outside, and adds its own.
 - The manager rejects a request to `/admin` that lacks the name or the correct secret.
-- This check is not made on the other paths, so a device may connect directly without going through the host.
-- The manager's page has the logout button, which leads to the address given in the settings. Without an address the button is not shown.
+- A device may connect directly, without going through the host.
+- The admin page shows a logout button if there is a logout address.
 
 **With `password`** the manager handles login and logout itself, without a host.
 
-**If the login expires midway** the admin page takes a redirect or a 401 to mean that the login has expired, and reloads. The host then sends the person to the login page. The page does not reload when the manager is down.
+When the admin page gets a redirect or a 401, the login has expired and it reloads. It does not reload when the manager is down.
 
-**Requests forged by another site (CSRF)** are blocked by the manager itself. A request under `/admin` that changes something is accepted only if the host in `Origin` equals `Host`.
+The manager accepts a request under `/admin` that changes something only if the host in `Origin` equals `Host`.
 
 ## 4. What the host must do
 
 - Let WebSockets through, and not close a quiet connection within 90 seconds.
-- Accept requests large enough for uploading an app package. A package can be several megabytes, and nginx stops at 1 MB unless configured otherwise.
-- Forward only what comes from a trusted network. Device registration and tool login are accepted without a `token`, so if the manager is open to the internet, anyone can enter the approval queue.
+- Accept requests large enough for an app package, which can be several megabytes.
+- Forward only what comes from a trusted network. Anyone who can reach the manager can enter the approval queue.
 - Forward the `Host` and `Origin` headers unchanged.
