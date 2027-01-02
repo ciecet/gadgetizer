@@ -44,10 +44,15 @@
 ```mermaid
 flowchart TD
     boot["boot"] --> ask{"Assigned app<br/>known?"}
-    ask -->|"yes, differs from the installed one"| install["install"] --> run["start the app"]
-    ask -->|"yes, nothing new to install"| run
-    ask -->|"no, but an app is installed"| run
-    ask -->|"no app to start yet"| ask
+    ask -->|"yes, already installed"| run["start the app"]
+    ask -->|"yes, differs from the installed one"| install["install"]
+    ask -->|"yes, none"| wait["wait"]
+    ask -->|"no"| old{"An app<br/>installed?"}
+    install -->|"done"| run
+    install -->|"failed"| old
+    old -->|"yes"| run
+    old -->|"no"| wait
+    wait -->|"changed, approved, connected again, time to retry"| ask
     run -->|"app ends, restart, power"| boot
 ```
 
@@ -81,7 +86,8 @@ Each text frame is one [JSON-RPC 2.0](https://www.jsonrpc.org/specification) mes
 |---|---|---|
 | `hello` | device to manager | request |
 | `approved` | manager to device | notification |
-| `desired` | manager to device | notification |
+| `desired` | device to manager | request |
+| `changed` | manager to device | notification |
 | `report` | device to manager | request |
 | `restart` | manager to device | request |
 
@@ -99,7 +105,8 @@ sequenceDiagram
     else approved device
         M-->>D: approved
     end
-    M->>D: desired (the assigned app)
+    D->>M: desired
+    M-->>D: the assigned app
     Note over D: install if it differs
     D->>M: report (about to start the app)
     Note over D: app runs
@@ -125,7 +132,7 @@ sequenceDiagram
 | `bootstrapper` | Version of the bootstrapper, for display, up to 32 characters |
 | `boot` | A 32-bit random number drawn on every boot. An app uses the number of the boot in which it was started |
 | `token` | The secret given by this manager, if any |
-| `supports` | Names of the features available on this connection. Rule 4 uses those the bootstrapper last announced |
+| `supports` | Names of the features the device has. Sent only by the bootstrapper |
 
 | The device sent | Answer |
 |---|---|
@@ -137,26 +144,29 @@ sequenceDiagram
 - Before approving, the administrator sees the device ID, the profile and the `code`, and whether that ID is already approved. When the device is approved, the manager sends `approved` if it is connected.
 - If an ID that is already approved registers again, its old `token` stays valid until the new one is approved.
 - An approved device stays approved when it announces a new profile.
-- An app that connects by itself uses the same `token`, but does not register.
+- An app may also connect, with the same `token`. It does not register.
 
 ## 6. `desired`
 
+The device asks for what the manager wants of it.
+
 ```json
-{"method": "desired",
- "params": {"app": {"profile": "lamp-ffbbf8f3f10d", "name": "reading-light", "version": "1.4.1",
+{"method": "desired"}
+{"result": {"app": {"profile": "lamp-ffbbf8f3f10d", "name": "reading-light", "version": "1.4.1",
                     "size": 2892240, "sha256": "60303ae2..."}}}
 ```
 
-- The manager sends it when an approved device connects, when a device is approved, and whenever the assignment changes. `app` is `null` if none is assigned.
-- If commands are still to be delivered, the manager sends `desired` only after they have been answered.
+- `app` is `null` if none is assigned.
+- The bootstrapper asks on every boot, once it is approved.
+- When the answer would be different from before, the manager sends the notification `changed`, whoever is connected. The device decides when to ask again. A bootstrapper that is waiting asks right away.
 
 ## 7. Installing
 
-1. If the `profile` is not its own, or the `size` does not fit, it keeps the installed app, reports `failed`, and does not try the same app again.
+1. It checks that the `size` fits.
 2. It gets the file with an HTTP `GET` of the manager's address followed by `/app/<sha256>`, with the header `Authorization: Bearer <token>`. The manager answers 401 for a wrong `token`, 403 before approval, and 404 if there is no such file.
 3. It reads back what it stored. If the SHA-256 matches, it records the app and its profile as installed.
-4. If anything fails, it reports `failed` and tries again, at growing intervals.
-5. Before starting the app, it checks that the assignment has not changed in the meantime.
+4. If anything fails, it reports `failed` and goes on as if it could not find out the assigned app. If no app is installed, it tries again at growing intervals. Otherwise it tries again at the next boot.
+5. If `changed` arrived in the meantime, it asks for `desired` again before starting the app.
 
 An installed app whose recorded profile is not the device's own counts as not installed.
 
@@ -175,15 +185,14 @@ The device sends it when it learns the assigned app and whenever its state chang
 |---|---|
 | `state` | `waiting`: no app is being started. `installing`. `starting`: about to start the app. `running`: the app is known to be alive. A device that cannot tell stays in `starting` |
 | `app` | The installed app, or `null` |
-| `failed` | Only if the assigned app could not be installed: its `sha256`, and the `reason`, which is `profile`, `size`, `download`, `write` or `hash` |
+| `failed` | Only if the assigned app could not be installed: its `sha256`, and the `reason`, which is `size`, `download`, `write` or `hash` |
 
-## 9. Commands and `restart`
+## 9. `restart`
 
-A request from the manager is a command. Every bootstrapper, and every app that connects by itself, handles `restart`: it answers, and then the device boots again right away, in the way the profile decides.
+Every bootstrapper, and every app that connects by itself, handles `restart`: it answers, and then the device boots again right away, in the way the profile decides.
 
-- The manager keeps a command until it is answered, and sends it again when the device reconnects.
-- Carrying out any command twice has the same result as once.
-- A `restart` is done when the device sends a `hello` with a `boot` different from the one at the time of the request. The manager then does not send it again.
+- The manager keeps it until it is answered, and sends it again when the device reconnects.
+- It is done when the device sends a `hello` with a `boot` different from the one at the time of the request. The manager then does not send it again.
 
 ```mermaid
 sequenceDiagram
@@ -192,7 +201,7 @@ sequenceDiagram
     participant D as device
     Note over D: app 1.4.0 is running
     A->>M: assign app 1.4.1
-    M->>D: desired (1.4.1)
+    M->>D: changed
     Note over D: 1.4.0 keeps running
     A->>M: restart
     M->>D: restart
@@ -200,7 +209,8 @@ sequenceDiagram
     Note over D: boot again
     D->>M: hello (new boot)
     M-->>D: approved
-    M->>D: desired (1.4.1)
+    D->>M: desired
+    M-->>D: app 1.4.1
     D->>M: report (installing)
     D->>M: GET /app/sha256
     M-->>D: app file

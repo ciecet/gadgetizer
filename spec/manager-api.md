@@ -1,7 +1,7 @@
 # Manager API
 
 - The administrator approves, rejects and revokes tools on the admin page. A cli is approved for each PC.
-- Approving devices and changing settings are done only on the admin page.
+- This API has no requests for approving devices or changing settings.
 - Every approved tool can handle every device of the manager.
 - The `token` of a tool and the `token` of a device cannot be used in place of each other.
 - The address is the manager's address followed by `/api`. Bodies are JSON, and requests carry `Authorization: Bearer <token>`.
@@ -55,6 +55,7 @@ stateDiagram-v2
     waiting --> starting: already installed
     waiting --> failed: cannot be installed
     installing --> starting
+    installing --> failed: cannot be installed
     starting --> running: stays alive
     starting --> failed: dies
     running --> [*]
@@ -62,7 +63,7 @@ stateDiagram-v2
 ```
 
 - An app that reported `running` counts as a success if it is still alive 20 seconds later. A device that stays in `starting` counts as a success if it does not boot again for 60 seconds.
-- For a failure that may succeed on another try, such as a download, the state stays `installing` with a `reason`. `profile` and `size` become `failed` right away.
+- A `report` with `failed` for the deployed app makes the deployment `failed`.
 
 ## Log
 

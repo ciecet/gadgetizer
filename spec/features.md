@@ -1,12 +1,11 @@
 # Features
 
-Each profile defines its features. The names below have the meaning given here in every profile. A device keeps to a section only if it announces that feature.
+Each profile defines its features. The names below are reserved and have the meaning given here in every profile. A device keeps to a section only if it announces that feature.
 
 | Name in `supports` | What it gives |
 |---|---|
 | `settings` | Change the app's settings remotely |
 | `connectionSettings` | Safely change the Wi-Fi or the manager's address remotely |
-| `hold` | Hold the app back |
 | `debugLog` | See remotely the log that the app prints |
 | `crash` | Know where the app died |
 
@@ -18,17 +17,17 @@ All values are strings. If an upper layer does not have a value, the one below i
 
 | Layer | Contents | Written by |
 |---|---|---|
-| update | Values to be moved to base at the next boot | The app, and the bootstrapper on receiving `set` |
+| update | Values not yet moved to base | The app and the bootstrapper |
 | base | The values that have been set | Only the bootstrapper |
 | const | Defaults put in at build time | The build |
 | empty value | The value when no layer has one | |
 
 ```mermaid
 flowchart TB
-    manager["manager"] -->|"set"| update
+    manager["manager"] -->|"desired"| update
     app["app"] -->|"changes a value"| update
     subgraph table["settings table on the device"]
-        update["update"] -->|"moved on boot"| base["base"]
+        update["update"] -->|"moved before the app starts"| base["base"]
         const["bootstrapper's const"]
     end
     base --> merged["merged values"]
@@ -37,7 +36,7 @@ flowchart TB
     merged -->|"report"| manager
 ```
 
-- On boot the bootstrapper writes update into base, and then clears update.
+- Before starting the app, the bootstrapper writes update into base, and then clears update. Connection keys are the exception (see `connectionSettings`).
 - The bootstrapper and the app each have their own const.
 - When several keys are written at once, either all of them are written or none.
 - A value equal to the one in the layer below may be left out.
@@ -49,17 +48,37 @@ flowchart TB
 - Apps with the same profile use the same key with the same meaning.
 - The bootstrapper's keys are the connection keys (see `connectionSettings`) and keys starting with `bs_`. The app may read them but does not redefine them.
 
-### `set`
+### Changes by the manager
+
+The manager keeps the changed values and gives them in the answer to `desired`. When the device has stored them, it sends `settingsDone`.
 
 ```json
-{"method": "set", "params": {"settings": {"brightness": "80", "title": ""}}}
+{"method": "desired"}
+{"result": {"app": {"name": "reading-light"}, "settings": {"id": 7, "values": {"brightness": "80", "title": ""}}}}
+{"method": "settingsDone", "params": {"id": 7}}
+{"result": {}}
 ```
 
-- The device writes the values to update, and then answers with `{}`. They are used from the next boot.
-- If any value cannot be accepted, nothing is changed and the answer is error 3.
-- A `set` is at most 8 KB.
-- The manager delivers a change once and does not keep the values in sync afterwards.
-- An app that connects by itself and handles `set` announces `settings`. Otherwise the manager sends `set` the next time the bootstrapper connects.
+```mermaid
+sequenceDiagram
+    participant A as administrator
+    participant M as manager
+    participant D as device
+    A->>M: brightness = 80
+    M->>D: changed
+    Note over D: now by the app, or after the next boot by the bootstrapper
+    D->>M: desired
+    M-->>D: settings 7
+    Note over D: store in update
+    D->>M: settingsDone 7
+    M-->>D: answer
+```
+
+- `settings` is left out if there is nothing to change.
+- `id` grows with every change. `settingsDone` ends all changes up to its `id`, and the manager does not keep the values in sync afterwards.
+- If any value cannot be stored, the device stores none and adds `"error": "reason"` to `settingsDone`.
+- The bootstrapper stores them before starting the app, so that app already uses them. An app that stores them may use them right away.
+- The answer with `settings` is at most 8 KB.
 
 ### `settings` in `report`
 
@@ -100,10 +119,10 @@ This feature needs `settings`. New values are committed only after a connection 
 | `manager_url` | The manager's address, without a trailing `/` |
 | `token` | The secret given by that manager, if the profile keeps it in the table |
 
-- The connection keys are handled as one set. If update contains one, the device first tries to connect with the new set on boot.
+- The connection keys are handled as one set. They stay in update until the next boot, when the device first tries to connect with the new set.
 - If `manager_url` is changed without a `token`, the new `token` is empty.
 - The set that connected is written to base in full, including values from const. The app uses only the connection values in base.
-- A device without `connectionSettings` rejects a `set` containing a connection key with error 3.
+- A device without `connectionSettings` cannot store a connection key.
 
 | Result of connecting with the new set | What the device does |
 |---|---|
@@ -111,12 +130,6 @@ This feature needs `settings`. New values are committed only after a connection 
 | Waiting for approval by the new manager | Uses the previous set. Keeps the new set and checks it first on every boot |
 | Failed, and the previous set connects | Discards the new set and records `settingsRejected` |
 | Both failed | Keeps trying both |
-
-## `hold`
-
-- When the manager puts `"hold": true` in `desired`, the bootstrapper does not start the app and stays in `waiting`. A running app is not stopped.
-- If the manager cannot be reached, the device starts the app.
-- The command `start` starts the app this one time. If the app is already running, the device only answers.
 
 ## `debugLog`
 

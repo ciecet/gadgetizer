@@ -13,16 +13,16 @@ A profile covers everything that would break existing apps if it were different,
 | How settings are handed to the app, and how the app changes them | |
 | Memory and storage formats shared by the bootstrapper and the app | |
 
-Document the following in the profile's folder, outside the profile itself.
+Document the following with the profile. The hash in its name does not cover them.
 
 - How an app package is built
 - How the device ID is made
 - How the bootstrapper is first put on the device, and how it is replaced. An updater app is one way
-- Which features are available. What installing software can provide is not a feature
+- Its features and what they mean. What installing software can provide is not a feature
 
 ## Name
 
-The recommended form is `<name>-<12 characters of hash>`. The hash covers the whole profile.
+The recommended form is `<name>-<12 characters of hash>`. The hash covers the contents in the table above.
 
 1. Write the profile using only objects, arrays, strings, integers, `true` and `false`. Integers are smaller than ±2^53, and object keys are ASCII. `name` is `[a-z0-9._-]`, up to 51 characters.
 2. Write it as JSON in the form of [RFC 8785](https://www.rfc-editor.org/rfc/rfc8785): sorted keys, no whitespace, UTF-8.
