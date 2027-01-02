@@ -15,10 +15,12 @@ A profile covers everything that would break existing apps if it were different,
 
 Document the following with the profile. The hash in its name does not cover them.
 
+- How the bootstrapper makes an unassigned app unavailable across boots, and whether it keeps a copy for reuse
+- What the bootstrapper can recover if power fails during installation. Recovery is best effort. The previous app may be lost, and a partial installation cannot be started
 - How an app package is built
 - How the device ID is made
 - How the bootstrapper is first put on the device, and how it is replaced. An updater app is one way
-- Its features and what they mean, which holds only within the profile. No feature name is reserved at present. What installing software can provide is not a feature
+- Its features and what they mean, which holds only within the profile. No feature name is reserved at present. Only the bootstrapper lists device features in `hello.supports`. Software behavior such as handling a `changed` notification is outside this list
 
 ## Settings table
 
@@ -33,20 +35,22 @@ If an upper layer does not have a value, the one below is used.
 
 ```mermaid
 flowchart TB
-    manager["manager"] -->|"desired"| update
+    manager["manager"] -->|"sync response"| update
     app["app"] -->|"changes a value"| update
     subgraph table["settings table on the device"]
         update["update"] -->|"moved before the app starts"| base["base"]
         const["bootstrapper's const"]
     end
-    base --> merged["merged values"]
+    update --> merged["merged values"]
+    base --> merged
     const --> merged
     merged -->|"handed over"| app
-    merged -->|"report"| manager
+    merged -->|"first sync on each connection"| manager
 ```
 
 - Before starting the app, the bootstrapper writes update into base, and then clears update. Connection keys are the exception (see [optional.md](optional.md)).
 - The bootstrapper and the app each have their own const.
+- The profile must allow the full state and settings to fit in the first `sync` request (16 KB including the JSON-RPC envelope).
 - When several keys are written at once, either all of them are written or none.
 - A value equal to the one in the layer below may be left out.
 - A value cannot be deleted.
@@ -67,11 +71,11 @@ The recommended form is `<name>-<12 characters of hash>`. The hash covers the co
 
 ## Recommendations
 
-- **Let the app receive `restart` right away as well.** If the hardware can run only one program at a time, the profile supplies a library that takes care of the connection, `restart` and logs.
+- **Let the app receive `restart` right away as well.** If the hardware can run only one program at a time, the profile supplies a library that takes care of the connection, `restart` and logs. It can reboot on `changed` to let the bootstrapper sync.
 - **Show the `code`** while waiting for approval, if the device has a screen.
 - **Turn on the watchdog,** if there is one.
 - **If the app keeps dying, wait before starting it.** After three deaths in a row, each within 10 seconds of starting, wait 3 seconds, and then 1.5 times longer each time, up to 1 hour. Stay connected while waiting, and install a newly assigned app right away.
-- **If the bootstrapper keeps dying, run the app anyway.** After three deaths in a row, start the app, and try the bootstrapper again when that app ends.
+- **If the bootstrapper keeps dying, run the app anyway.** After three deaths in a row, if a complete app is still installed for this profile, start it, and try the bootstrapper again when that app ends.
 - **Waking from sleep does not have to count as a boot,** up to 10 times in a row. Then the device checks the assigned app.
 
 ## Default values
@@ -81,7 +85,7 @@ A profile may set others.
 | Item | Value |
 |---|---|
 | Reconnect interval | Starts at 10 seconds, grows by 1.5 times, at most 60 seconds |
-| When the assigned app counts as impossible to find out | No answer or progress for 20 seconds after starting to connect |
+| When the bootstrapper falls back to offline operation | No answer or progress for 20 seconds after starting to connect |
 | When a connection counts as lost | Nothing received for 90 seconds |
 | Time to wait for an answer to a request | 20 seconds. For `starting` it is 5 seconds |
 | When a download of an app file counts as failed | No data for 30 seconds |
@@ -123,5 +127,5 @@ flowchart LR
 
 - Linux and Android devices are virtual devices, which run as programs on an OS. One computer can have several, each with its own device ID and `token`.
 - A profile that takes charge of a whole computer can be made separately.
-- When the app changes, the previous app and its data are kept, 5 by default. The number can be changed in the settings. Beyond it, the less important and then the older ones are deleted first, but never the running app.
+- When the app changes, the previous app and its data are kept as cached copies, 5 by default. The number can be changed in the settings. Beyond it, the less important and then the older ones are deleted first, but never the running app.
 - The importance of an app is 3 unless stated, and higher means more important. An updater app has 1.

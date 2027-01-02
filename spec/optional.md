@@ -53,11 +53,11 @@ Authorization: Bearer <token>
 - After receiving 200 the device deletes the data. If the upload fails, the app is started anyway, and the upload is tried again on the next boot.
 - The data may include secrets. The manager shows it only to the administrator and the cli.
 
-## Additions to `report`
+## Additions to `sync` requests
 
 ### `nextConnect`
 
-A device that cannot stay connected, or cannot answer pings while installing, puts `nextConnect`, the seconds until it connects again, in its `report` and closes the connection.
+A device that cannot stay connected, or cannot answer pings while installing, puts `nextConnect`, the seconds until it connects again, in its `sync` request and closes the connection after the answer.
 
 ### `log`
 
@@ -74,7 +74,7 @@ A device that cannot stay connected, or cannot answer pings while installing, pu
 | `settingsRejected` | `keys`: names of the discarded connection keys |
 | `text` | `text`: any other text |
 
-The device keeps the records until the `report` is answered. The manager drops identical records from the same `boot`.
+The device keeps the records until the call carrying them gets a successful response. The manager drops identical records from the same `boot`.
 
 ### `earlyDeaths` and `nextStart`
 

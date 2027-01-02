@@ -1,6 +1,6 @@
 # Gadgetizer specification
 
-Gadgetizer(g8r) manages devices that runs any app. Each device has a bootstrapper, which is paired with a manager. The manager assigns an app to the device, and the bootstrapper installs and starts it. The manager stores settings and collects status and logs.
+Gadgetizer (g8r) manages devices that run apps. Each device has a bootstrapper, which is paired with a manager. The manager assigns an app to the device, and the bootstrapper installs and starts it. The device owns its state. The manager keeps the last reported values, requests changes to settings and collects logs.
 
 ```mermaid
 flowchart TB
