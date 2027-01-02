@@ -26,7 +26,7 @@
 
 ```json
 {"id": "a0b1c2d3e4f5", "name": "desk", "profile": "lamp-ffbbf8f3f10d",
- "bootstrapper": "1.0.0", "supports": ["settings"],
+ "bootstrapper": "1.0.0", "supports": ["dimmer"],
  "connected": true, "from": "bootstrapper", "heardAt": 1798316591,
  "app": {"name": "reading-light", "version": "1.4.1", "sha256": "60303ae2..."},
  "reported": {"state": "running", "app": {"name": "reading-light", "version": "1.4.1", "sha256": "60303ae2..."}},

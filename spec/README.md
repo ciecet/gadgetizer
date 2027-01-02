@@ -25,6 +25,6 @@ flowchart TB
 |---|---|---|
 | [specification.md](specification.md) | What every device, app and manager keeps to, without exception |
 | [profiles.md](profiles.md) | What to decide, recommendations and default values |
-| [features.md](features.md) | What only some devices can do |
+| [optional.md](optional.md) | What a device may do |
 | [manager-api.md](manager-api.md) | The API used by tools such as the cli |
 | [manager-hosting.md](manager-hosting.md) | How to attach the manager to a host |

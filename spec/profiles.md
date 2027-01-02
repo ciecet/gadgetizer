@@ -18,7 +18,39 @@ Document the following with the profile. The hash in its name does not cover the
 - How an app package is built
 - How the device ID is made
 - How the bootstrapper is first put on the device, and how it is replaced. An updater app is one way
-- Its features and what they mean. What installing software can provide is not a feature
+- Its features and what they mean, which holds only within the profile. No feature name is reserved at present. What installing software can provide is not a feature
+
+## Settings table
+
+If an upper layer does not have a value, the one below is used.
+
+| Layer | Contents | Written by |
+|---|---|---|
+| update | Values not yet moved to base | The app and the bootstrapper |
+| base | The values that have been set | Only the bootstrapper |
+| const | Defaults put in at build time | The build |
+| empty value | The value when no layer has one | |
+
+```mermaid
+flowchart TB
+    manager["manager"] -->|"desired"| update
+    app["app"] -->|"changes a value"| update
+    subgraph table["settings table on the device"]
+        update["update"] -->|"moved before the app starts"| base["base"]
+        const["bootstrapper's const"]
+    end
+    base --> merged["merged values"]
+    const --> merged
+    merged -->|"handed over"| app
+    merged -->|"report"| manager
+```
+
+- Before starting the app, the bootstrapper writes update into base, and then clears update. Connection keys are the exception (see [optional.md](optional.md)).
+- The bootstrapper and the app each have their own const.
+- When several keys are written at once, either all of them are written or none.
+- A value equal to the one in the layer below may be left out.
+- A value cannot be deleted.
+- The bootstrapper hands the whole table to the app. The profile decides whether the `token` is kept in it.
 
 ## Name
 

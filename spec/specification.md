@@ -78,7 +78,7 @@ Each text frame is one [JSON-RPC 2.0](https://www.jsonrpc.org/specification) mes
 - `params` is always an object, and messages are not batched.
 - Each side waits for the answer to its request before sending the next one. If requests cross, the manager answers right away; the device may first wait for its own answer.
 - The manager waits 20 seconds for an answer.
-- In this document, a message from the device is at most 16 KB and one from the manager at most 1 KB.
+- In this document, a message from the device is at most 16 KB and one from the manager at most 8 KB.
 - Unknown fields and notifications are ignored.
 - Error codes are those of JSON-RPC, plus 1 for an unknown `token` and 2 for a request other than `hello` before approval.
 
@@ -89,6 +89,7 @@ Each text frame is one [JSON-RPC 2.0](https://www.jsonrpc.org/specification) mes
 | `desired` | device to manager | request |
 | `changed` | manager to device | notification |
 | `report` | device to manager | request |
+| `settingsDone` | device to manager | request |
 | `restart` | manager to device | request |
 
 The examples below leave out `jsonrpc` and `id`.
@@ -120,7 +121,7 @@ sequenceDiagram
 {"method": "hello",
  "params": {"protocol": 1, "device": "a0b1c2d3e4f5", "profile": "lamp-ffbbf8f3f10d",
             "from": "bootstrapper", "bootstrapper": "1.0.0",
-            "boot": 2914730518, "token": "6f1c0e9b...", "supports": ["settings"]}}
+            "boot": 2914730518, "token": "6f1c0e9b...", "supports": ["dimmer"]}}
 ```
 
 | Field | Meaning |
@@ -157,6 +158,7 @@ The device asks for what the manager wants of it.
 ```
 
 - `app` is `null` if none is assigned.
+- `settings` holds the settings to change, if any (section 9).
 - The bootstrapper asks on every boot, once it is approved.
 - When the answer would be different from before, the manager sends the notification `changed`, whoever is connected. The device decides when to ask again. A bootstrapper that is waiting asks right away.
 
@@ -185,9 +187,45 @@ The device sends it when it learns the assigned app and whenever its state chang
 |---|---|
 | `state` | `waiting`: no app is being started. `installing`. `starting`: about to start the app. `running`: the app is known to be alive. A device that cannot tell stays in `starting` |
 | `app` | The installed app, or `null` |
+| `settings` | The settings the bootstrapper knows, in its first `report` after boot (section 9) |
 | `failed` | Only if the assigned app could not be installed: its `sha256`, and the `reason`, which is `size`, `download`, `write` or `hash` |
 
-## 9. `restart`
+## 9. Settings
+
+Settings are keys with string values. The profile decides how they are stored, how they are handed to the app, and how the app changes them.
+
+- A key is `[a-z0-9_]`, up to 64 characters. Apps with the same profile use the same key with the same meaning.
+- The bootstrapper's keys start with `bs_`, or are the connection keys in [optional.md](optional.md). The app may read them but does not redefine them.
+
+The manager keeps the changed values and gives them in the answer to `desired`. When the device has stored them, it sends `settingsDone`.
+
+```json
+{"result": {"app": null, "settings": {"id": 7, "values": {"brightness": "80", "title": ""}}}}
+{"method": "settingsDone", "params": {"id": 7}}
+```
+
+```mermaid
+sequenceDiagram
+    participant A as administrator
+    participant M as manager
+    participant D as device
+    A->>M: brightness = 80
+    M->>D: changed
+    Note over D: now by the app, or after the next boot by the bootstrapper
+    D->>M: desired
+    M-->>D: settings 7
+    Note over D: store
+    D->>M: settingsDone 7
+    M-->>D: answer
+```
+
+- `id` grows with every change. `settingsDone` ends all changes up to its `id`, and the manager does not keep the values in sync afterwards.
+- If any value cannot be stored, the device stores none and adds `"error": "reason"` to `settingsDone`.
+- The bootstrapper stores them before starting the app, so that app already uses them. An app that stores them may use them right away.
+
+In `report`, the bootstrapper gives the stored values and its own defaults. The app does not report them, so a value that the app changed appears at the manager after the next boot. For a key ending in `password` or `token`, `true` is sent instead of a value that is not empty.
+
+## 10. `restart`
 
 Every bootstrapper, and every app that connects by itself, handles `restart`: it answers, and then the device boots again right away, in the way the profile decides.
 
@@ -218,13 +256,13 @@ sequenceDiagram
     Note over D: app 1.4.1 is running
 ```
 
-## 10. App package
+## 11. App package
 
 An app is uploaded to the manager as a zip file that holds `manifest.json` and exactly one other file, the app file.
 
 ```json
 {"profile": "lamp-ffbbf8f3f10d", "name": "reading-light", "version": "1.4.1",
- "requires": ["settings"]}
+ "requires": ["dimmer"]}
 ```
 
 | Field | Meaning |
@@ -232,9 +270,24 @@ An app is uploaded to the manager as a zip file that holds `manifest.json` and e
 | `profile` | Required. Name of the profile the app is made for |
 | `name`, `version` | Required. For display, up to 32 characters each |
 | `requires` | Names of the features the app cannot do without, if any |
+| `settings` | List of the settings the app reads, if any. The manager only displays it, and other keys can also be set |
 
 - The device receives only the app file. The manager does not look inside it.
 - The SHA-256 of the app file identifies the app, whatever its `version`. The same app file can be uploaded for only one profile.
 - The manager rejects a package that lacks a required field or does not have exactly one app file. It keeps and displays unknown fields.
+
+```json
+{"settings": [
+  {"key": "brightness", "description": "Brightness, 0 to 100", "default": "80"},
+  {"key": "album_url", "description": "Address to fetch photos from", "required": true}]}
+```
+
+| Field | Meaning |
+|---|---|
+| `key` | Required. The bootstrapper's keys are not listed |
+| `description` | What it is and what values it takes |
+| `default` | The value the app uses if none is set |
+| `required` | `true` if the app cannot do its job when the value is empty |
+| `live` | `true` if the app uses a new value without booting again |
 
 
