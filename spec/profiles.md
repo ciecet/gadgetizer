@@ -15,8 +15,8 @@ A profile covers everything that would break existing apps if it were different,
 
 Document the following with the profile. The hash in its name does not cover them.
 
-- How the bootstrapper makes an unassigned app unavailable across boots, and whether it keeps a copy for reuse
-- What the bootstrapper can recover if power fails during installation. Recovery is best effort. The previous app may be lost, and a partial installation cannot be started
+- How the device clears the installed app record across boots on replacement or removal, and whether it keeps a copy for reuse
+- What the bootstrapper can recover if power fails during installation. Recovery of files is best effort. Neither a cached copy nor a partial installation qualifies as an installed app
 - How an app package is built
 - How the device ID is made
 - How the bootstrapper is first put on the device, and how it is replaced. An updater app is one way
@@ -75,7 +75,7 @@ The recommended form is `<name>-<12 characters of hash>`. The hash covers the co
 - **Show the `code`** while waiting for approval, if the device has a screen.
 - **Turn on the watchdog,** if there is one.
 - **If the app keeps dying, wait before starting it.** After three deaths in a row, each within 10 seconds of starting, wait 3 seconds, and then 1.5 times longer each time, up to 1 hour. Stay connected while waiting, and install a newly assigned app right away.
-- **If the bootstrapper keeps dying, run the app anyway.** After three deaths in a row, if a complete app is still installed for this profile, start it, and try the bootstrapper again when that app ends.
+- **If the bootstrapper keeps dying, check the installed app record.** After three deaths in a row, start the recorded app only if it is complete and matches this profile. Try the bootstrapper again when that app ends.
 - **Waking from sleep does not have to count as a boot,** up to 10 times in a row. Then the device checks the assigned app.
 
 ## Default values

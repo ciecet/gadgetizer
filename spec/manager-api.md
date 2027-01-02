@@ -70,7 +70,7 @@ stateDiagram-v2
     replaced --> [*]
 ```
 
-- Judge the deployed hash only. A result with `errors.app` means failure for the hash in the outstanding installation request, even if an older app starts.
+- Judge the deployed hash only. During installation, `app: null` means no app is available to start. A result with `errors.app` makes the deployment of the requested hash `failed`. The device waits and retries without launching the previous app.
 - Count success after 20 seconds of continuous observation from `running`, or 60 seconds from `starting` if the device cannot report `running`. Start the latter timer only once the pre-launch exchange ends with no changes outstanding.
 - A disconnect during the observation period leaves the outcome `unknown`. Elapsed time offline and a new `boot` alone prove neither success nor failure. On reconnect, use fresh `sync` evidence and begin any observation period again. A final result stands across disconnects.
 

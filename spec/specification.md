@@ -34,20 +34,26 @@
 **Running an app**
 
 1. On every boot the bootstrapper runs first. It calls `sync` to find out what to change before starting the app.
-1. On receiving `app: null`, the bootstrapper treats the app as uninstalled. It reports no installed app and cannot start the old one, even after a power loss and an offline boot. The profile may keep the files and reuse them if the app is assigned again.
+1. When `sync` returns a different app or `app: null`, the device clears the installed app record before attempting installation or restarting. The old app stays unavailable for launch across power loss and offline boots. The profile may keep its files for reuse if the manager assigns it again.
 1. If the manager cannot be reached, the bootstrapper starts the installed app only if its recorded profile matches. The device receives no manifest and does not check `requires`.
-1. Only a completely installed app is started. If there is none, the bootstrapper keeps running and waits for an assignment.
+1. Only a completely installed app is started. Without one, the bootstrapper waits for an assignment or retries a failed installation.
 1. When the app ends or dies, the device boots again.
 1. The device ID, the `token` and the record of the installed app are kept by the device itself and survive power-off.
 
 ```mermaid
 flowchart TD
     boot["boot"] --> sync{"sync"}
-    sync -->|"changes"| apply["apply changes"]
-    apply -->|"actual values"| sync
-    sync -->|"nothing pending or offline"| old{"An app installed<br/>for this profile?"}
-    old -->|"yes"| run["start the app"]
-    old -->|"no"| wait["wait"]
+    sync -->|"different app or null"| clear["clear installed app record"]
+    clear -->|"different app"| install["install and verify"]
+    clear -->|"null"| sync
+    install -->|"success"| save["record installed app"]
+    save --> sync
+    install -->|"failure: report waiting and error"| sync
+    sync -->|"settings only"| apply["apply settings"]
+    apply --> sync
+    sync -->|"nothing pending or offline"| ready{"An app installed<br/>for this profile?"}
+    ready -->|"yes"| run["start the app"]
+    ready -->|"no"| wait["wait"]
     wait -->|"changed, approved, reconnected or time to retry"| sync
     run -->|"app ends, restart, power"| boot
 ```
@@ -101,7 +107,7 @@ sequenceDiagram
     end
     D->>M: sync (waiting, no app installed, all settings)
     M-->>D: app to install
-    D->>M: sync (installing)
+    D->>M: sync (installing, no app installed)
     M-->>D: empty result
     Note over D: install and verify
     D->>M: sync (installed app, starting)
@@ -166,13 +172,13 @@ Here the device adjusted the requested brightness to 75. The manager records 75 
 ### Completing changes
 
 - The manager can send `app` and `settings` together. Each can have one request in progress. The manager waits for the installed app or for all requested settings keys before sending another request of that kind. The other field can proceed independently.
-- The device returns each result as soon as it is ready, even if the value stayed the same. A progress update such as `state: installing` leaves the app request open.
+- The device returns each result as soon as it is ready, even if the value stayed the same. While `state` is `installing`, `app: null` reports progress and leaves the app request open.
 - An empty result `{}` means the manager has no further changes to send now. Sync finishes when the result is empty, the device has reported all results and no notification or local change still needs attention.
 - Before launching, the bootstrapper sends `starting` and finishes sync. If there is no installed app, it waits in `waiting`. If sync times out, the offline rule in section 2 applies.
 
 ### `changed`
 
-When there is a new assignment or a settings edit, the manager notifies the connected device. It sends values only in answer to `sync`.
+When there is a new assignment or a settings edit, the manager notifies the connected device. The notification alone leaves the installed app record intact. Only a `sync` response carries the change.
 
 ```json
 {"method": "changed"}
@@ -180,38 +186,38 @@ When there is a new assignment or a settings edit, the manager notifies the conn
 
 - A waiting bootstrapper calls `sync` right away. If a notification arrives during a call or installation, call again before starting or waiting. Several notifications can lead to one call.
 - An app can handle `restart` and logs without implementing `sync`. On `changed` it can restart the device to let the bootstrapper handle the changes. If an app connects with changes pending, the manager sends `changed` again.
-- An app that can supply the same full snapshot on its first call may use `sync` itself. It can apply settings directly. If it receives an app assignment or cannot handle a change, it restarts and leaves the work to the bootstrapper.
+- An app that can supply the same full snapshot on its first call may use `sync` itself. It can apply settings directly or restart to let the bootstrapper handle them. On an app change (including `app: null`), the device clears the installed app record before restarting. The profile decides how the app and bootstrapper coordinate this.
 
 ## 7. App changes
 
-The manager owns the assignment. The device reports what is installed. The manager compares them by profile and SHA-256. When they match or both are absent, it omits `app`. Otherwise it sends the assigned app or `null` to uninstall.
+The manager owns the assignment. The device reports what is installed. The manager compares them by profile and SHA-256. When they match or both are absent, it omits `app`. Otherwise it sends the assigned app or `null` to uninstall, unless installation is in progress or a retry is pending.
 
-Here the manager requests both changes at once. The device returns the stored brightness while installation is still in progress. The examples below alternate `params` and `result`, device first.
+Here the manager replaces version 1.4.0 and changes brightness at the same time. The device returns the stored brightness while installation is still in progress. The examples below alternate `params` and `result`, device first.
 
 ```json
-{"state": "waiting", "app": null, "settings": {"brightness": "60"}}
+{"state": "waiting", "app": {"name": "reading-light", "version": "1.4.0", "sha256": "9f86d081..."},
+ "settings": {"brightness": "60"}}
 {"settings": {"brightness": "80"}, "app": {"profile": "lamp-ffbbf8f3f10d", "name": "reading-light",
  "version": "1.4.1", "size": 2892240, "sha256": "60303ae2..."}}
-{"settings": {"brightness": "80"}, "state": "installing"}
+{"settings": {"brightness": "80"}, "state": "installing", "app": null}
 {}
 {"state": "starting", "app": {"name": "reading-light", "version": "1.4.1", "sha256": "60303ae2..."}}
 {}
 ```
 
-1. The bootstrapper checks that the `size` fits and sends `installing`.
+1. The bootstrapper clears the installed app record in persistent storage, then checks that the `size` fits. If it fits, it sends `installing` with `app: null`.
 2. It reuses a local copy or gets the file with an HTTP `GET` of the manager's address followed by `/app/<sha256>`, with the header `Authorization: Bearer <token>`. The manager answers 401 for a wrong `token`, 403 before approval, and 404 if there is no such file.
 3. It reads back what it stored. If the SHA-256 matches, it records the app and its profile as installed and sends the installed `app`.
-4. On failure, it sends the app still installed or `null`, with `errors.app` set to `size`, `download`, `write` or `hash`.
+4. On failure, it leaves the record empty and sends `waiting` with `app: null` and `errors.app` set to `size`, `download`, `write` or `hash`.
 
-For example, the previous app may still be usable after a failed installation.
+For example, if verification fails, even an offline reboot leaves the bootstrapper waiting.
 
 ```json
-{"state": "starting", "app": {"name": "reading-light", "version": "1.4.0", "sha256": "9f86d081..."},
- "errors": {"app": "hash"}}
+{"state": "waiting", "app": null, "errors": {"app": "hash"}}
 {}
 ```
 
-The manager records the failure against the hash it sent. With a usable app, retry on the next boot or a new assignment. Without one, the bootstrapper waits and asks for another attempt with an empty `sync` at growing intervals. Until then the manager omits the failed hash.
+The manager records the failure against the hash it sent. It omits that hash from the response and subsequent changes until the bootstrapper requests a retry with an empty `sync` or reconnects. The bootstrapper retries at growing intervals. A new assignment takes effect right away. To run the previous app again, the manager must assign it again.
 
 On receiving `app: null`, the bootstrapper makes the old app unavailable for launch and reports `app: null`. It need not erase the files.
 
@@ -316,7 +322,8 @@ sequenceDiagram
     M-->>D: approved
     D->>M: sync (waiting, 1.4.0, all settings)
     M-->>D: install 1.4.1
-    D->>M: sync (installing)
+    Note over D: clear installed app record
+    D->>M: sync (installing, no app installed)
     M-->>D: empty result
     D->>M: GET /app/sha256
     M-->>D: app file
