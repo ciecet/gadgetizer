@@ -10,33 +10,36 @@
 | **bootstrapper** | The part of a device that talks to the manager and installs and starts the app for a profile. |
 | **app** | A program made the bootstrapper installs from the manager |
 | **manager** | The server that manages devices and assigns an app to each |
-| **administrator** | The person who logs in to the manager and approves devices and tools |
+| **administrator** | The only people who log in to the manager and approve devices and tools |
 
 ## 2. Rules
 
 **Trust**
 
-1. A device gets apps only after the administrator has approved it.
-2. All approved tools of one manager, such as the cli, are trusted equally.
+1. Token based trust between a device and a manager is made upon the administrator approves it.
+1. All approved cli tool behaves on behalf of administrator.
 
 **Profiles and features**
 
-3. The same profile name means the same thing everywhere. A change that would break existing apps makes a different profile. The same feature name means the same thing within a profile.
-4. An app can be used on a device if their profiles are the same and the device has every feature the app requires. The manager only compares the names.
-5. A device announces its features, and the manager asks only for what was announced. Every feature is optional, and no feature or profile changes this document. A feature or profile may only delay the start of an app.
+1. An device has a profile at a time.
+1. A profile is identified by its name. The same profile name shares the same h/w baseline specification, and the bootstrapper and app is regarded running in the environment defined by the profile. A change that would break existing apps makes a different profile.
+1. The same feature name means the same thing within a profile. The feature name can be arbitrary string except for reserved ones.
+1. An app can be used on a device if their profiles are the same and the device has every feature the app requires. The manager only compares the names.
 
 **Assigning an app**
 
-6. Only the manager assigns an app to a device: one that can be used there, or none.
-7. A new assignment takes effect at the next boot. A running app is not replaced.
+1. Only the manager assigns an app to a device: one that can be used there, or none.
+1. Any app with different profile is considered 'none'.
 
 **Running an app**
 
-8. On every boot the bootstrapper runs first and finds out the assigned app. If its `sha256` differs from that of the installed one, the device installs it. Then it starts the app.
-9. If the device cannot find out the assigned app, or none is assigned, it starts the installed app. If none is installed, the bootstrapper keeps running until there is an assigned app to install.
-10. Only a completely installed app is started.
-11. When the app ends or dies, the device boots again.
-12. The device ID, the `token` and the record of the installed app are kept by the device itself and survive power-off.
+1. On every boot the bootstrapper runs first and finds out the assigned app. If its hash value differs from that of the installed one, the device installs it. Then it starts the app.
+1. If the assigned app is none, do not start the app.
+1. If the device cannot find out the assigned app, it starts the installed app only if its profile mathes with bootstrapper.
+1. If there're no app to run, the bootstrapper keeps running until there is an assigned app to install.
+1. Only a completely installed app is started.
+1. When the app ends or dies, the device restarts again.
+1. The device ID, the `token` and the record of the installed app are kept by the device itself and survive power-off.
 
 ```mermaid
 flowchart TD
@@ -50,10 +53,11 @@ flowchart TD
 
 ## 3. Connection
 
-- The device opens a WebSocket to the manager's address followed by `/connect`. With `https://` it verifies the issuer and the name in the certificate. `http://` is used only on a trusted network.
+- The bootstrapper opens a WebSocket to the manager's address followed by `/connect`. With `https://` it verifies the issuer and the name in the certificate. `http://` is used only on a trusted network.
 - There is one connection per `token`. The manager closes the older one.
 - When the connection is lost, the device connects again, at growing intervals.
-- The manager sends a WebSocket ping every 30 seconds, and the device answers with a pong. The manager closes a connection on which it has received nothing for 90 seconds, or no `hello` within 10 seconds of connecting. The device also detects a silently lost connection itself.
+- the device receives nothing for a time set by the profile, it treats the connection as lost and connects again.
+The manager sends a WebSocket ping every 30 seconds, and the device answers with a pong. The manager closes a connection on which it has received nothing for 90 seconds, or no `hello` within 10 seconds of connecting. If the device receives nothing for a time set by the profile, it treats the connection as lost and connects again.
 
 ## 4. Messages
 
